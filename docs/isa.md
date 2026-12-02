@@ -120,10 +120,44 @@ convert the result to `uint32_t` to obtain the low 32 bits. The product of any
 two 32-bit unsigned values fits in 64 bits. This requires `uint64_t` in addition
 to `uint32_t`, both available on the intended targets.
 
-The temporary switch dispatch selects the six private handlers. A subsequent
-increment will replace it with a checked function-pointer table and implement
-program fetching, the execution loop and instruction-step limits. The ISA
-semantics and the single-instruction API will remain unchanged.
+A private, immutable function-pointer table maps each opcode to a handler
+with the same signature. The decoder validates the instruction first, and
+then the executor checks the table index and entry before calling indirectly.
+The handlers retain sole responsibility for PC updates.
+
+## Complete in-memory execution
+
+`isa_run_program(machine, program, program_length, step_limit)` starts at the
+current PC of an initialized, running machine. The caller owns the machine and
+program storage; the executor borrows a read-only array of at least
+`program_length` live words, separate from the machine, for the call. It does
+not allocate, free, or modify program storage. The caller must not change the
+program or machine concurrently with execution.
+
+The returned `isa_run_result` contains the existing `isa_exec_result` and a
+`uint64_t` count of successfully executed instructions in this call, including
+HALT. Failed instructions and failed fetches do not count. HALT is success,
+including when it consumes the final allowed step. The counter cannot wrap:
+the positive limit is checked before each additional instruction, including
+when the limit is `UINT64_MAX`.
+
+Initial validation follows the single-word API order (null machine, running
+status, length, PC), then checks the program pointer and positive step limit.
+A null program or zero limit sets a running machine to error; no instruction
+is executed. After initial validation, the loop checks the budget, checks PC
+bounds, fetches, decodes, dispatches, and counts a successful instruction.
+Once the budget is exhausted it takes precedence over a subsequent PC error;
+no further fetch or decode occurs. If there is budget remaining, falling off
+the program reports `PC_OUT_OF_RANGE`. All errors preserve registers, memory,
+and PC as they were immediately before the failed step; prior successful
+instructions are not rolled back. Re-execution after HALT or ERROR requires an
+explicit reset or setup by the caller.
+
+The countdown example in `tools/run_demo.c` initializes data memory to
+`[3, 0xffffffff, 2, 1]`, loads four registers, and repeats MUL, ADD, JNZ three
+times. ADD with `0xffffffff` decrements the counter modulo 2^32. STORE writes
+8 to memory word 4; HALT leaves PC at 8. The complete program uses 15 steps.
+No file loader or CLI is part of this interface.
 
 ## Golden encodings
 
