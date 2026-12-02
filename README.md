@@ -1,159 +1,16 @@
-# Tiny ISA Simulator (C23)
+# Tiny ISA Simulator
 
-A deliberately small architectural instruction interpreter written in C. It
-models 32-bit instructions, registers, data memory, and program-counter-driven
-execution. It is **not** a pipeline, cycle-accurate CPU, or RISC-V emulator.
+[![CI](https://github.com/NirakChoun/c-tiny-isa-simulator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NirakChoun/c-tiny-isa-simulator/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Project status
+A small instruction-set simulator written in C23. It defines a six-instruction, 32-bit ISA, then encodes, decodes, loads and executes programs for it, with every architectural rule checked and tested.
 
-**Increment 01:** The complete six-opcode ISA format and portable, validated
-encode/decode API are implemented. Debug and release tests verify the exact
-encoded words, invalid operands, canonical encodings, boundaries, and all
-65,536 combinations of three-register operands across ADD and MUL.
+I built it to understand what a CPU does at the architectural level (fetch, decode, execute, update the program counter) and to practice writing careful C: fixed-width integers, bit fields, function-pointer dispatch, ownership of dynamic memory and precise error handling.
 
-**Increment 02:** Machine state now has zero-initialized registers and data
-memory, a program counter, running/halted/error status, and checked register
-and memory accessors. Tests cover every valid register and memory index,
-initialization/reset, invalid arguments, unchanged state on error, and
-independent machine instances.
+It is an **architectural** model: no pipeline, caches or cycle timing, and not RISC-V.
 
-**Increment 03:** Single-instruction execution implements all six opcodes,
-including modular arithmetic, conditional branches, HALT, PC updates, and
-precise error classification. Tests compare the entire architectural state
-against independent expected values.
-
-**Increment 04:** A checked function-pointer table dispatches all six opcodes.
-The run API fetches from a read-only program, executes branches and loops,
-counts successful instructions, and enforces a positive step limit. A complete
-in-memory countdown program demonstrates all six instructions.
-
-**Increment 05:** File loading supports hexadecimal machine words, register
-and memory initialization records, bounded dynamic storage, line-specific
-errors, and transactional replacement of a previously loaded program. Tests
-exercise allocation growth, malformed files, and injected allocation and I/O
-failures.
-
-**Increment 06:** A separate experimental bit-field decoder probes the host
-object layout, compares valid fields and invalid-instruction diagnostics with
-the portable decoder, and refuses unsupported layouts. Execution continues
-to use the portable decoder.
-
-**Increment 07:** The `tinyisa` command-line simulator loads external programs,
-executes them with a configurable instruction budget, reports the final
-architectural state, and returns distinct error statuses. End-to-end tests
-verify complete stdout, stderr and exit status. Final portfolio documentation
-and continuous integration remain for Increment 08.
-
-## Architecture contract
-
-See [docs/isa.md](docs/isa.md) for the explicit architectural rules and opcode
-encoding. The portable mask-based decoder is authoritative; the experimental
-bit-field decoder is a platform-dependent demonstration only.
-
-## Build and test
-
-Prerequisites: Clang with C23 (or its draft C2x mode) and GNU Make.
-On Apple Silicon, use Homebrew LLVM 22 explicitly, especially for sanitizer
-builds. The system Apple Clang ASan runtime has hung in the developer's
-previous local tests; this is an observed environment issue, not a general
-claim about Apple Clang.
-
-```sh
-make clean && make -j4 CC="$(brew --prefix llvm@22)/bin/clang" CSTD=c23 CFLAGS=-Werror test
-make CC="$(brew --prefix llvm@22)/bin/clang" CSTD=c23 CFLAGS=-Werror demo-debug demo-release
-```
-
-On other platforms, use the installed Clang; for older versions that recognize
-C23 only as `c2x`, override the standard:
-
-```sh
-make clean && make -j4 CC=clang CSTD=c2x CFLAGS=-Werror test
-```
-
-`make` builds both configurations; `make debug` and `make release` build
-one each. `make test` (also `make check`) executes both test configurations.
-`make clean` removes generated files. Object files and automatic header
-dependencies live in separate `build/debug/` and `build/release/` trees.
-Clean before changing compilers or flags because Make does not track changes
-in command-line variable values. `compile_flags.txt` configures clangd for
-C23 and the project's include directory and diagnostics.
-
-Strict diagnostics: `-Wall -Wextra -Wpedantic -Wconversion -Wshadow
--Wstrict-prototypes -Werror`. Debug binaries use `-O0 -g` with ASan and UBSan
-and non-recovering UBSan; release binaries use `-O2`. Assertions are enabled
-in both configurations (`-UNDEBUG`). `CFLAGS`, `CPPFLAGS`, `LDFLAGS`, and
-`LDLIBS` are configurable.
-
-Expected test output from each configuration (parallel output may interleave):
-
-```text
-PASS: 65608 ISA assertions
-PASS: 2071 machine assertions
-PASS: 151 execution assertions
-PASS: 99 run assertions
-PASS: 65628 program assertions
-PASS: 9 program fault assertions
-PASS: 86268 bit-field assertions
-PASS: 4 unsupported-layout assertions
-PASS: 49 CLI cases
-```
-
-The demo encodes and decodes known instruction words, but does **not** execute
-them. See the tool's output for the exact fields. The execution test suite
-exercises actual instruction semantics by supplying individual words and the
-program length to `isa_execute_word`. The full simulator CLI is described below.
-
-Run the complete in-memory program on Apple Silicon:
-
-```sh
-make CC="$(brew --prefix llvm@22)/bin/clang" CSTD=c23 CFLAGS=-Werror run-demo-debug run-demo-release
-```
-
-Expected output from each configuration:
-
-```text
-HALTED steps=15 pc=8
-R1=0 R4=8 M[4]=8
-```
-
-The countdown starts at 3 and doubles R4 from 1 on each iteration. Adding
-`UINT32_MAX` decrements R1 modulo 2^32. The loop executes three times and
-stores 8 in memory word 4 before HALT. The instruction budget includes HALT.
-
-Run the file-loading demonstration from the repository root:
-
-```sh
-make CC="$(brew --prefix llvm@22)/bin/clang" CSTD=c23 CFLAGS=-Werror load-demo-debug load-demo-release
-```
-
-Both configurations load [examples/countdown.hex](examples/countdown.hex)
-and print:
-
-```text
-LOADED words=9
-HALTED steps=15 pc=8
-R1=0 R4=8 M[4]=8
-```
-
-The loader uses a unique owner initialized with `{0}`. Copy its initial
-machine state (not the owner), borrow its words for execution, and call
-`isa_program_destroy` after use. See [the program-file contract](docs/isa.md#program-file-format-and-ownership)
-for syntax, limits, error behavior, and ownership details.
-
-## Run the simulator
-
-`make test` builds both CLI binaries and runs their end-to-end tests, in
-addition to the eight C unit/regression suites. Use the same compiler and
-flags as above, and run the following from the repository root:
-
-```sh
-./build/release/tinyisa --help
-./build/release/tinyisa --max-steps 15 examples/countdown.hex
-```
-
-Expected stdout for the countdown (exit 0, empty stderr):
-
-```text
+```console
+$ ./build/release/tinyisa --max-steps 15 examples/countdown.hex
 LOADED words=9
 HALTED steps=15 pc=8
 STATE (omitted words are zero)
@@ -167,60 +24,151 @@ M[3]=0x00000001
 M[4]=0x00000008
 ```
 
-Other examples:
+That program computes 2³ with a loop, using all six instructions.
 
-| Program | Expected result |
-| --- | --- |
-| `examples/arithmetic.hex` | HALT after 4 steps, R4 and M[255] equal 60 |
-| `examples/memory.hex` | HALT after 3 steps, R0 and M[0] equal 0x89abcdef |
-| `examples/invalid_opcode.hex` | Exit 4, invalid opcode at PC 1, R1 and M[0] equal 42 |
-| `examples/infinite_loop.hex` | Exit 4, step limit reached at PC 0 |
+## Features
 
-The default step budget is 100,000. A positive decimal `--max-steps N`
-option overrides it. Usage errors exit 2, load errors exit 3, execution
-errors exit 4, and detected stdout failures exit 5. On execution failure,
-stdout still includes the final data state and stderr describes the failure.
-Every omitted register or memory entry is zero. See the complete
-[CLI contract](docs/cli.md) for argument grammar and exact output.
+- Six-opcode, 32-bit ISA with an exact written specification
+- Portable encoder/decoder using shifts and masks, which rejects non-canonical and invalid words
+- Machine state with 32 registers, 256 data words, a program counter, and running/halted/error status
+- Execution through a function-pointer dispatch table, with a step budget to stop infinite loops
+- Text program loader with line-numbered errors and safe, growing dynamic storage
+- Command-line simulator with distinct exit codes for usage, load, execution and output errors
+- An experiment comparing C bit-field decoding against the portable decoder
 
-## Bit-field representation experiment
+## Getting started
+
+### Requirements
+
+- Clang with C23 support (or GCC 13+, using `CSTD=c2x`)
+- GNU Make and a POSIX shell
+- Sanitizer runtime libraries for debug builds
+
+### Build and test
 
 ```sh
-make CC="$(brew --prefix llvm@22)/bin/clang" CSTD=c23 CFLAGS=-Werror bitfield-demo-debug bitfield-demo-release
+git clone https://github.com/NirakChoun/c-tiny-isa-simulator.git
+cd c-tiny-isa-simulator
+make test
 ```
 
-On the verified Linux x86-64 Clang 17 host, both builds print:
+`make test` builds a debug version (AddressSanitizer + UBSan) and a release version (`-O2`), and runs every test suite against both.
+
+```sh
+# macOS (Homebrew LLVM)
+make CC="$(brew --prefix llvm)/bin/clang" CFLAGS=-Werror test
+
+# Ubuntu 24.04
+make CC=clang-18 CSTD=c2x CFLAGS=-Werror test
+```
+
+Run `make clean` after changing the compiler or flags. On my Mac, Apple's system Clang hung when running AddressSanitizer builds, so I use Homebrew LLVM.
+
+## Usage
 
 ```text
-BITFIELD size=4 alignment=4 layout=COMPATIBLE
-MATCH 0x00000000 HALT  dst=0 src=0 imm=0
-MATCH 0x04200007 LOAD  dst=1 src=0 imm=7
-MATCH 0x084000ff STORE dst=2 src=0 imm=255
-MATCH 0x0c610002 ADD   dst=3 src=1 imm=2
-MATCH 0x10830002 MUL   dst=4 src=3 imm=2
-MATCH 0x1440000f JNZ   dst=2 src=0 imm=15
-MATCH 0xfc000000 error=INVALID_OPCODE
-MATCH 0x04200100 error=MEMORY_OUT_OF_RANGE
+tinyisa [--max-steps N] [--] FILE
+tinyisa --help
 ```
 
-The Apple Silicon layout must be checked rather than assumed. If the layout is
-unsupported, the demo reports the observed size and alignment, then prints a
-SKIP line; the normal comparison test reports `PASS: 5 bit-field assertions`
-instead of 86,268. The separate oversized-layout regression still runs four
-checks. A comparison disagreement on a compatible layout is a test failure.
-See [decoder portability](docs/isa.md#decoder-portability) for the precise
-representation assumptions. No decoding speed comparison is claimed.
+The default step budget is 100,000 instructions (HALT counts as a step). On success, the simulator prints the final non-zero registers and memory words.
 
-## Development process
+| Exit code | Meaning |
+|---|---|
+| 0 | Program halted normally |
+| 2 | Usage error |
+| 3 | Load error (bad file, syntax, limits) |
+| 4 | Execution error (invalid instruction, bad branch, step limit) |
+| 5 | Writing output failed |
 
-Each increment is distributed as an incremental Git patch and a ZIP of changed
-files. Apply and inspect a patch, build and test locally on Apple Silicon,
-then commit and push only after verifying the results. Sanitizer-clean tests do
-not, by themselves, prove that all C behavior is defined.
+On an execution error, stdout still shows the final state, and stderr says what went wrong:
+
+```console
+$ ./build/release/tinyisa examples/invalid_opcode.hex
+ERROR execution code=INVALID_INSTRUCTION decode=INVALID_OPCODE steps=1 pc=1
+LOADED words=3
+STATE (omitted words are zero)
+R[1]=0x0000002a
+M[0]=0x0000002a
+```
+
+The example programs are `arithmetic.hex`, `memory.hex`, `countdown.hex`, `invalid_opcode.hex` and `infinite_loop.hex` in [examples/](examples/). See [docs/cli.md](docs/cli.md) for the exact CLI contract.
+
+## The ISA
+
+```text
+ 31        26 25     21 20     16 15                0
++------------+---------+---------+-------------------+
+|   opcode   |   dst   |   src   |     immediate     |
++------------+---------+---------+-------------------+
+    6 bits     5 bits    5 bits        16 bits
+```
+
+| Opcode | Instruction | Meaning |
+|---|---|---|
+| 0 | `HALT` | Stop successfully |
+| 1 | `LOAD dst, imm` | `R[dst] = M[imm]` |
+| 2 | `STORE dst, imm` | `M[imm] = R[dst]` |
+| 3 | `ADD dst, src, imm` | `R[dst] = R[src] + R[imm]` (mod 2³²) |
+| 4 | `MUL dst, src, imm` | `R[dst] = R[src] * R[imm]` (mod 2³²) |
+| 5 | `JNZ dst, imm` | If `R[dst] != 0`, jump to instruction `imm` |
+
+For `ADD` and `MUL`, `imm` is a register number, not a constant. Unused fields must be zero, and opcodes 6–63 are invalid. A failing instruction changes nothing except putting the machine into the error state. Running off the end of the program without `HALT` is an error, not success.
+
+Full rules, including error behavior: [docs/isa.md](docs/isa.md).
+
+## Program files
+
+Programs are plain text, one record per line, with `#` comments:
+
+```text
+# Registers and memory can be initialized before the first instruction.
+reg 1 0x00000005
+mem 0 0x0000002a
+0x04200000    # LOAD R1, M[0]
+0x00000000    # HALT
+```
+
+Values must be `0x` plus exactly eight hex digits. There's no assembler: instructions are raw machine words. The loader checks syntax and limits, and the executor checks each instruction when it runs. Line-specific load errors report the line number.
+
+## Bit-field experiment
+
+C bit-fields look like a natural way to decode instructions, but their layout is chosen by the compiler, not the C standard. `bitfield_demo` checks the host's actual layout first. If it's compatible, it compares the bit-field decoder against the portable decoder on 86,268 checks; if not, it skips the comparison and says why.
+
+```sh
+make release && ./build/release/bitfield_demo
+```
+
+On Linux x86-64, both decoders agree on every check. The simulator itself always uses the portable decoder.
+
+## Project structure
+
+```text
+include/tinyisa/   Public headers: isa, machine, execute, program, bitfield
+src/               Encoder/decoder, machine state, executor, loader, bit-field experiment
+tools/             tinyisa CLI and smaller demos
+tests/             Unit tests, fault injection, CLI tests
+examples/          Sample programs
+docs/              ISA specification and CLI contract
+```
+
+## Testing
+
+- **Encoder/decoder:** golden encodings, every invalid case, and all 65,536 register combinations for `ADD` and `MUL`
+- **Machine and executor:** every valid register and memory index, each instruction checked against independently computed full machine state, branches and step limits
+- **Loader:** malformed files, line limits, buffer growth up to 65,536 words, plus injected allocation and I/O failures
+- **CLI:** 49 end-to-end cases comparing exact stdout, stderr and exit codes
+- **CI:** debug and release on Ubuntu 24.04 with Clang 18 and `-Werror`
+
+Measured with gcov (GCC 13), the tests cover 93% of lines in `src/` and the CLI. Most of the rest is unreachable defensive code and name lookups for rarely used error codes.
 
 ## Limitations
 
-Architectural word values are unsigned 32-bit values. This project assumes the
-implementation provides `uint32_t` (available on the intended Apple Silicon
-and tested Linux targets). The instruction format is defined by bit positions,
-not by C structure layout or machine endianness.
+- Architectural model only: no pipeline, caches, timing or interrupts
+- No assembler or labels; programs are raw hex words
+- Unsigned 32-bit arithmetic only; no signed operations or flags
+- The bit-field experiment depends on the compiler's layout and is only a demonstration
+
+## License
+
+[MIT](LICENSE)
