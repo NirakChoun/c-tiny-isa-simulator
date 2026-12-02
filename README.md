@@ -27,8 +27,13 @@ The run API fetches from a read-only program, executes branches and loops,
 counts successful instructions, and enforces a positive step limit. A complete
 in-memory countdown program demonstrates all six instructions.
 
-**Not implemented yet:** File loading, command-line simulator, or
-platform-specific bit-field comparison.
+**Increment 05:** File loading supports hexadecimal machine words, register
+and memory initialization records, bounded dynamic storage, line-specific
+errors, and transactional replacement of a previously loaded program. Tests
+exercise allocation growth, malformed files, and injected allocation and I/O
+failures.
+
+**Not implemented yet:** Command-line simulator or platform-specific bit-field comparison.
 These will arrive in subsequent independently tested commits.
 
 ## Architecture contract
@@ -78,13 +83,14 @@ PASS: 65608 ISA assertions
 PASS: 2071 machine assertions
 PASS: 151 execution assertions
 PASS: 99 run assertions
+PASS: 65628 program assertions
+PASS: 9 program fault assertions
 ```
 
 The demo encodes and decodes known instruction words, but does **not** execute
 them. See the tool's output for the exact fields. The execution test suite
 exercises actual instruction semantics by supplying individual words and the
-program length to `isa_execute_word`; no program file or full simulator CLI
-is available yet.
+program length to `isa_execute_word`. The full simulator CLI is not available yet.
 
 Run the complete in-memory program on Apple Silicon:
 
@@ -102,6 +108,26 @@ R1=0 R4=8 M[4]=8
 The countdown starts at 3 and doubles R4 from 1 on each iteration. Adding
 `UINT32_MAX` decrements R1 modulo 2^32. The loop executes three times and
 stores 8 in memory word 4 before HALT. The instruction budget includes HALT.
+
+Run the file-loading demonstration from the repository root:
+
+```sh
+make CC="$(brew --prefix llvm@22)/bin/clang" CSTD=c23 CFLAGS=-Werror load-demo-debug load-demo-release
+```
+
+Both configurations load [examples/countdown.hex](examples/countdown.hex)
+and print:
+
+```text
+LOADED words=9
+HALTED steps=15 pc=8
+R1=0 R4=8 M[4]=8
+```
+
+The loader uses a unique owner initialized with `{0}`. Copy its initial
+machine state (not the owner), borrow its words for execution, and call
+`isa_program_destroy` after use. See [the program-file contract](docs/isa.md#program-file-format-and-ownership)
+for syntax, limits, error behavior, and ownership details.
 
 ## Development process
 

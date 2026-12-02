@@ -157,7 +157,94 @@ The countdown example in `tools/run_demo.c` initializes data memory to
 `[3, 0xffffffff, 2, 1]`, loads four registers, and repeats MUL, ADD, JNZ three
 times. ADD with `0xffffffff` decrements the counter modulo 2^32. STORE writes
 8 to memory word 4; HALT leaves PC at 8. The complete program uses 15 steps.
-No file loader or CLI is part of this interface.
+This interface remains independent of file loading and the eventual CLI.
+
+## Program file format and ownership
+
+A program file contains ASCII text, one record per physical line, with LF or
+CRLF line endings (the final newline is optional). Spaces, tabs and carriage
+returns are whitespace. `#` starts a comment, including immediately after a
+record. Blank and comment-only lines are ignored. At most 256 bytes per line
+are accepted, excluding LF but including any CR and comments. Embedded NUL
+and bytes above 127 are rejected. The syntax is case-sensitive except for
+hexadecimal digits and the `0x`/`0X` prefix.
+
+| Record | Meaning |
+| --- | --- |
+| `0x00000000` | Append one raw 32-bit instruction word. |
+| `reg 31 0xffffffff` | Initialize R31 to the specified word. |
+| `mem 255 0x00000001` | Initialize memory word 255. |
+
+All word values require `0x` or `0X` followed by exactly eight hex digits.
+Indices are unsigned decimal digits (leading zeros accepted), in range 0–31
+for registers and 0–255 for memory. Signs, suffixes, extra tokens and bare hex
+words are rejected. Each register or memory location may be initialized once;
+all initialization records must precede the first instruction. Unspecified
+registers and memory words start at zero, PC at zero and status at running.
+At least one and at most 65,536 instruction words must appear. No assembler,
+labels, implicit HALT or byte-order conversion are provided.
+
+The loader validates **textual representation**, not architectural instruction
+semantics. Any syntactically valid 32-bit word (including an invalid opcode)
+can be loaded; the existing executor validates each fetched word. Unreachable
+malformed machine instructions therefore do not cause execution errors. This
+separation permits tests of malformed machine code and preserves the executor
+as the authoritative ISA validator. See `examples/countdown.hex` for a full
+program using all six instructions.
+
+`isa_program` in `include/tinyisa/program.h` is a unique owner. Initialize it
+with `{0}`; do not copy it, mutate its fields, or free its `words` separately.
+The host-side instruction buffer grows from 16 words by doubling up to the
+architectural limit. The allocation byte count is checked before multiplying;
+`realloc` uses a temporary pointer so failure does not lose the old allocation.
+Only initialized entries in `[0, length)` are exposed for execution. The
+invariant is `length <= capacity <= ISA_MAX_PROGRAM_WORDS`, and a zero
+capacity has a null pointer. Architectural memory remains an embedded array
+in the machine, unrelated to the host allocator.
+
+`isa_program_load_stream` borrows a readable, byte-oriented (or unoriented)
+stream from its current position and does not close or rewind it. The reported
+line numbers start at one from that position. `isa_program_load_file` opens
+and closes its own stream. Both parse into a separate temporary owner; only
+success replaces the old owner (and frees its allocation). Failure frees all
+partial storage and leaves the previous program and initial state unchanged.
+The stream position is not rolled back on failure. File close failure after
+successful parsing also prevents replacement; an earlier parse/read error
+wins over a subsequent close error.
+
+Copy `program.initial_state` by value into a separate `isa_machine` before
+calling `isa_run_program`; the executor borrows the words and does not mutate
+them. Borrowed word pointers expire when the owner is successfully replaced or
+destroyed. `isa_program_destroy` is null-safe, releases the allocation and
+resets the object to its empty state; repeated calls are safe. Non-null
+arguments must denote valid live objects; the API cannot validate arbitrary
+pointers or ownership violations. Concurrent modification is unsupported.
+
+The loader reports a stable code and a one-based physical line number, or zero
+for file-level errors. It stops at the first detected failure. In particular:
+
+| Code | Condition | Line |
+| --- | --- | --- |
+| `OK` | Loaded successfully | 0 |
+| `NULL_ARGUMENT` | Null owner, path or stream | 0 |
+| `OPEN_ERROR` | Could not open path | 0 |
+| `READ_ERROR` | Stream read failed | Current line |
+| `CLOSE_ERROR` | Close failed after successful parse | 0 |
+| `LINE_TOO_LONG` | More than 256 bytes before LF | Current line |
+| `SYNTAX` | Invalid record, token, width, byte or extra input | Current line |
+| `NUMBER_RANGE` | Numeric conversion would exceed 32 bits, or line counter overflow | Current line |
+| `INDEX_RANGE` | Initialization index outside the architecture | Current line |
+| `DUPLICATE_INIT` | Location already initialized | Current line |
+| `LATE_INIT` | Initialization after first instruction | Current line |
+| `EMPTY` | No instruction words | 0 |
+| `TOO_LARGE` | More than 65,536 instruction words | Current line |
+| `ALLOCATION_ERROR` | Allocation failed or byte count cannot fit | Current line |
+
+A hex token longer than eight digits is rejected as `NUMBER_RANGE` if checked
+conversion encounters overflow, otherwise as `SYNTAX` (e.g. excess leading
+zeros). The test suite exercises real allocator growth and separate fault
+injection for initial allocation, reallocation, read and close failures. Only
+the fault-test build substitutes library operations; normal builds use libc.
 
 ## Golden encodings
 
