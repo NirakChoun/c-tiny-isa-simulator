@@ -38,7 +38,11 @@ object layout, compares valid fields and invalid-instruction diagnostics with
 the portable decoder, and refuses unsupported layouts. Execution continues
 to use the portable decoder.
 
-**Not implemented yet:** General-purpose command-line simulator.
+**Increment 07:** The `tinyisa` command-line simulator loads external programs,
+executes them with a configurable instruction budget, reports the final
+architectural state, and returns distinct error statuses. End-to-end tests
+verify complete stdout, stderr and exit status. Final portfolio documentation
+and continuous integration remain for Increment 08.
 
 ## Architecture contract
 
@@ -91,12 +95,13 @@ PASS: 65628 program assertions
 PASS: 9 program fault assertions
 PASS: 86268 bit-field assertions
 PASS: 4 unsupported-layout assertions
+PASS: 49 CLI cases
 ```
 
 The demo encodes and decodes known instruction words, but does **not** execute
 them. See the tool's output for the exact fields. The execution test suite
 exercises actual instruction semantics by supplying individual words and the
-program length to `isa_execute_word`. The full simulator CLI is not available yet.
+program length to `isa_execute_word`. The full simulator CLI is described below.
 
 Run the complete in-memory program on Apple Silicon:
 
@@ -134,6 +139,49 @@ The loader uses a unique owner initialized with `{0}`. Copy its initial
 machine state (not the owner), borrow its words for execution, and call
 `isa_program_destroy` after use. See [the program-file contract](docs/isa.md#program-file-format-and-ownership)
 for syntax, limits, error behavior, and ownership details.
+
+## Run the simulator
+
+`make test` builds both CLI binaries and runs their end-to-end tests, in
+addition to the eight C unit/regression suites. Use the same compiler and
+flags as above, and run the following from the repository root:
+
+```sh
+./build/release/tinyisa --help
+./build/release/tinyisa --max-steps 15 examples/countdown.hex
+```
+
+Expected stdout for the countdown (exit 0, empty stderr):
+
+```text
+LOADED words=9
+HALTED steps=15 pc=8
+STATE (omitted words are zero)
+R[2]=0xffffffff
+R[3]=0x00000002
+R[4]=0x00000008
+M[0]=0x00000003
+M[1]=0xffffffff
+M[2]=0x00000002
+M[3]=0x00000001
+M[4]=0x00000008
+```
+
+Other examples:
+
+| Program | Expected result |
+| --- | --- |
+| `examples/arithmetic.hex` | HALT after 4 steps, R4 and M[255] equal 60 |
+| `examples/memory.hex` | HALT after 3 steps, R0 and M[0] equal 0x89abcdef |
+| `examples/invalid_opcode.hex` | Exit 4, invalid opcode at PC 1, R1 and M[0] equal 42 |
+| `examples/infinite_loop.hex` | Exit 4, step limit reached at PC 0 |
+
+The default step budget is 100,000. A positive decimal `--max-steps N`
+option overrides it. Usage errors exit 2, load errors exit 3, execution
+errors exit 4, and detected stdout failures exit 5. On execution failure,
+stdout still includes the final data state and stderr describes the failure.
+Every omitted register or memory entry is zero. See the complete
+[CLI contract](docs/cli.md) for argument grammar and exact output.
 
 ## Bit-field representation experiment
 

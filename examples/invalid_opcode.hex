@@ -1,0 +1,5 @@
+# The first LOAD succeeds; the invalid opcode must preserve that result.
+mem 0 0x0000002a
+0x04200000 # LOAD R1, M[0]
+0xfc000000 # Invalid opcode 63
+0x00000000 # Unreachable HALT

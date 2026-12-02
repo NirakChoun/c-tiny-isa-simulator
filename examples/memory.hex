@@ -1,0 +1,5 @@
+# Copy the last memory word to the first, using writable register R0.
+mem 255 0x89abcdef
+0x040000ff # LOAD R0, M[255]
+0x08000000 # STORE R0, M[0]
+0x00000000 # HALT

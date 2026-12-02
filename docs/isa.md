@@ -157,7 +157,8 @@ The countdown example in `tools/run_demo.c` initializes data memory to
 `[3, 0xffffffff, 2, 1]`, loads four registers, and repeats MUL, ADD, JNZ three
 times. ADD with `0xffffffff` decrements the counter modulo 2^32. STORE writes
 8 to memory word 4; HALT leaves PC at 8. The complete program uses 15 steps.
-This interface remains independent of file loading and the eventual CLI.
+This interface remains independent of file loading and the CLI. See the
+[CLI contract](cli.md) for the user-facing interface.
 
 ## Program file format and ownership
 

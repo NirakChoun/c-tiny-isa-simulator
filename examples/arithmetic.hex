@@ -1,0 +1,7 @@
+# Compute (7 + 5) * 5, store the result at the last memory word.
+reg 1 0x00000007
+reg 2 0x00000005
+0x0c610002 # ADD R3, R1, R2
+0x10830002 # MUL R4, R3, R2
+0x088000ff # STORE R4, M[255]
+0x00000000 # HALT

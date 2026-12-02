@@ -9,7 +9,7 @@ COMMON_FLAGS = -std=$(CSTD) $(WARNINGS) $(CFLAGS)
 DEBUG_FLAGS ?= -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined
 RELEASE_FLAGS ?= -O2
 
-SOURCES = src/isa.c src/machine.c src/execute.c tests/test_execute.c tests/test_isa.c tests/test_machine.c tools/isa_demo.c tests/test_run.c tools/run_demo.c src/program.c tests/test_program.c tests/test_program_faults.c tools/load_demo.c src/bitfield.c tests/test_bitfield.c tests/test_bitfield_unsupported.c tools/bitfield_demo.c
+SOURCES = src/isa.c src/machine.c src/execute.c tests/test_execute.c tests/test_isa.c tests/test_machine.c tools/isa_demo.c tests/test_run.c tools/run_demo.c src/program.c tests/test_program.c tests/test_program_faults.c tools/load_demo.c src/bitfield.c tests/test_bitfield.c tests/test_bitfield_unsupported.c tools/bitfield_demo.c tools/tinyisa.c
 DEBUG_OBJECTS = $(addprefix build/debug/,$(SOURCES:.c=.o))
 RELEASE_OBJECTS = $(addprefix build/release/,$(SOURCES:.c=.o))
 DEPS = $(DEBUG_OBJECTS:.o=.d) $(RELEASE_OBJECTS:.o=.d) build/debug/src/program_fault.d build/release/src/program_fault.d build/debug/src/bitfield_unsupported.d build/release/src/bitfield_unsupported.d
@@ -18,8 +18,8 @@ DEPS = $(DEBUG_OBJECTS:.o=.d) $(RELEASE_OBJECTS:.o=.d) build/debug/src/program_f
 
 all: debug release
 
-debug: build/debug/test_isa build/debug/test_machine build/debug/test_execute build/debug/isa_demo build/debug/test_run build/debug/run_demo build/debug/test_program build/debug/test_program_faults build/debug/load_demo build/debug/test_bitfield build/debug/test_bitfield_unsupported build/debug/bitfield_demo
-release: build/release/test_isa build/release/test_machine build/release/test_execute build/release/isa_demo build/release/test_run build/release/run_demo build/release/test_program build/release/test_program_faults build/release/load_demo build/release/test_bitfield build/release/test_bitfield_unsupported build/release/bitfield_demo
+debug: build/debug/tinyisa build/debug/test_isa build/debug/test_machine build/debug/test_execute build/debug/isa_demo build/debug/test_run build/debug/run_demo build/debug/test_program build/debug/test_program_faults build/debug/load_demo build/debug/test_bitfield build/debug/test_bitfield_unsupported build/debug/bitfield_demo
+release: build/release/tinyisa build/release/test_isa build/release/test_machine build/release/test_execute build/release/isa_demo build/release/test_run build/release/run_demo build/release/test_program build/release/test_program_faults build/release/load_demo build/release/test_bitfield build/release/test_bitfield_unsupported build/release/bitfield_demo
 
 # Separate object trees allow parallel and incremental builds. Keep assertions on.
 build/debug/%.o: %.c Makefile
@@ -94,7 +94,7 @@ build/release/load_demo: build/release/src/isa.o build/release/src/machine.o bui
 build/release/isa_demo: build/release/src/isa.o build/release/tools/isa_demo.o
 	$(CC) $(RELEASE_FLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-test-debug: build/debug/test_isa build/debug/test_machine build/debug/test_execute build/debug/test_run build/debug/test_program build/debug/test_program_faults build/debug/test_bitfield build/debug/test_bitfield_unsupported
+test-debug: build/debug/tinyisa build/debug/test_isa build/debug/test_machine build/debug/test_execute build/debug/test_run build/debug/test_program build/debug/test_program_faults build/debug/test_bitfield build/debug/test_bitfield_unsupported
 	./build/debug/test_isa
 	./build/debug/test_machine
 	./build/debug/test_execute
@@ -103,8 +103,9 @@ test-debug: build/debug/test_isa build/debug/test_machine build/debug/test_execu
 	./build/debug/test_program_faults
 	./build/debug/test_bitfield
 	./build/debug/test_bitfield_unsupported
+	sh tests/test_cli.sh build/debug/tinyisa
 
-test-release: build/release/test_isa build/release/test_machine build/release/test_execute build/release/test_run build/release/test_program build/release/test_program_faults build/release/test_bitfield build/release/test_bitfield_unsupported
+test-release: build/release/tinyisa build/release/test_isa build/release/test_machine build/release/test_execute build/release/test_run build/release/test_program build/release/test_program_faults build/release/test_bitfield build/release/test_bitfield_unsupported
 	./build/release/test_isa
 	./build/release/test_machine
 	./build/release/test_execute
@@ -113,6 +114,7 @@ test-release: build/release/test_isa build/release/test_machine build/release/te
 	./build/release/test_program_faults
 	./build/release/test_bitfield
 	./build/release/test_bitfield_unsupported
+	sh tests/test_cli.sh build/release/tinyisa
 
 check test: test-debug test-release
 
@@ -167,6 +169,12 @@ build/release/bitfield_demo: build/release/src/isa.o build/release/src/bitfield.
 
 bitfield-demo-release: build/release/bitfield_demo
 	./build/release/bitfield_demo
+
+build/debug/tinyisa: build/debug/src/isa.o build/debug/src/machine.o build/debug/src/execute.o build/debug/src/program.o build/debug/tools/tinyisa.o
+	$(CC) $(DEBUG_FLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+build/release/tinyisa: build/release/src/isa.o build/release/src/machine.o build/release/src/execute.o build/release/src/program.o build/release/tools/tinyisa.o
+	$(CC) $(RELEASE_FLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 clean:
 	rm -rf build
