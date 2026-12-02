@@ -11,7 +11,13 @@ encode/decode API are implemented. Debug and release tests verify the exact
 encoded words, invalid operands, canonical encodings, boundaries, and all
 65,536 combinations of three-register operands across ADD and MUL.
 
-**Not implemented yet:** Machine state, execution, function-pointer dispatch,
+**Increment 02:** Machine state now has zero-initialized registers and data
+memory, a program counter, running/halted/error status, and checked register
+and memory accessors. Tests cover every valid register and memory index,
+initialization/reset, invalid arguments, unchanged state on error, and
+independent machine instances.
+
+**Not implemented yet:** Execution, function-pointer dispatch,
 file loading, command-line simulator, or platform-specific bit-field comparison.
 These will arrive in subsequent independently tested commits.
 
@@ -23,30 +29,43 @@ bit-field decoder is a platform-dependent demonstration only.
 
 ## Build and test
 
-Prerequisites: a C23-capable Clang and `make`. Apple Clang versions that recognize
-C23 as `-std=c2x` but not yet as `-std=c23` work with the default Makefile.
+Prerequisites: Clang with C23 (or its draft C2x mode) and GNU Make.
+On Apple Silicon, use Homebrew LLVM 22 explicitly, especially for sanitizer
+builds. The system Apple Clang ASan runtime has hung in the developer's
+previous local tests; this is an observed environment issue, not a general
+claim about Apple Clang.
 
 ```sh
-make check                 # Debug: ASan + UBSan. Release: -O2.
-make demo-debug           # Show six encoded instruction words.
-make demo-release
-make clean
+make clean && make -j4 CC="$(brew --prefix llvm@22)/bin/clang" CSTD=c23 CFLAGS=-Werror test
+make CC="$(brew --prefix llvm@22)/bin/clang" CSTD=c23 CFLAGS=-Werror demo-debug demo-release
 ```
 
-To use compilers that accept the final `c23` standard spelling:
+On other platforms, use the installed Clang; for older versions that recognize
+C23 only as `c2x`, override the standard:
 
 ```sh
-make clean && make CSTD=c23 check
+make clean && make -j4 CC=clang CSTD=c2x CFLAGS=-Werror test
 ```
+
+`make` builds both configurations; `make debug` and `make release` build
+one each. `make test` (also `make check`) executes both test configurations.
+`make clean` removes generated files. Object files and automatic header
+dependencies live in separate `build/debug/` and `build/release/` trees.
+Clean before changing compilers or flags because Make does not track changes
+in command-line variable values. `compile_flags.txt` configures clangd for
+C23 and the project's include directory and diagnostics.
 
 Strict diagnostics: `-Wall -Wextra -Wpedantic -Wconversion -Wshadow
--Wstrict-prototypes`. Debug binaries use `-O0 -g -fsanitize=address,undefined`;
-release binaries use `-O2 -DNDEBUG`.
+-Wstrict-prototypes -Werror`. Debug binaries use `-O0 -g` with ASan and UBSan
+and non-recovering UBSan; release binaries use `-O2`. Assertions are enabled
+in both configurations (`-UNDEBUG`). `CFLAGS`, `CPPFLAGS`, `LDFLAGS`, and
+`LDLIBS` are configurable.
 
-Expected test result (on both builds):
+Expected test output from each configuration (parallel output may interleave):
 
 ```text
 PASS: 65608 ISA assertions
+PASS: 2071 machine assertions
 ```
 
 The demo encodes and decodes known instruction words, but does **not** execute

@@ -1,0 +1,10 @@
+-std=c23
+-Wall
+-Wextra
+-Wpedantic
+-Wconversion
+-Wshadow
+-Wstrict-prototypes
+-Werror
+-Iinclude
+-UNDEBUG

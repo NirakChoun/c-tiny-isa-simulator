@@ -18,6 +18,33 @@ This is a custom educational ISA, not RISC-V. Values and behavior below are
 Architectural state is `(registers, data_memory, PC, status)`. The loaded program
 is a separate, read-only instruction sequence during execution.
 
+## C machine-state interface
+
+`include/tinyisa/machine.h` defines the `isa_machine` value type. Its register
+and memory arrays are embedded in the object: the caller owns the machine and
+there is no dynamic allocation or destruction requirement. Copying a machine
+by struct assignment makes an independent copy of its architectural state.
+`isa_machine_init` initializes or resets every architectural field.
+
+The PC is a `uint32_t`, which can represent the one-past-program index 65,536
+as well as every encodable branch target. Fetch-time bounds checking will use
+the actual program length in the execution module.
+
+The checked read/write functions reject null arguments and out-of-range
+indices before accessing an array. On failure they preserve the machine and
+any output object. On success, reads and writes leave PC and execution status
+unchanged. They are host-side setup/inspection interfaces, not instruction
+execution: they work in all three execution states and return a separate
+access result without transitioning the machine to error. The executor will
+own instruction-failure transitions and PC updates.
+
+Non-null arguments must refer to live, appropriately typed objects; C cannot
+in general validate dangling or otherwise invalid pointers. Read outputs must
+be separate writable objects outside the machine. Callers must initialize the
+machine before using the accessors. The public struct is intentionally simple;
+callers must not bypass bounds checks with unchecked indices. It is neither a
+serialized format nor a model of physical register-file layout.
+
 ## Instruction word (32 bits)
 
 ```text
