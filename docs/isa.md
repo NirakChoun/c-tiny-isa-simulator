@@ -265,8 +265,68 @@ Portable decoding uses `uint32_t` shifts and masks, checks field ranges,
 validates opcode-specific requirements, and only exposes validated results.
 An encoding or decoding failure leaves output arguments unchanged.
 
-A future comparison will inspect a C bit-field structure on specific compiler
-and target combinations. Bit-field placement, padding, and storage allocation
-are implementation-defined, so their observed layout will **never** determine
-the canonical ISA format. No incompatible pointer casts or unchecked type
-punning will be used.
+### Experimental host bit-field decoder
+
+`include/tinyisa/bitfield.h` exposes a separate representation experiment.
+It uses this private structure (without the test-only extra member):
+
+```c
+typedef struct {
+    unsigned int immediate : 16;
+    unsigned int src : 5;
+    unsigned int dst : 5;
+    unsigned int opcode : 6;
+} host_instruction;
+```
+
+**C rules:** `unsigned int` is a standard permitted bit-field base type;
+these fields hold unsigned values of their declared widths. The allocation
+order within a storage unit and whether a field crosses a unit boundary
+when it does not fit are implementation-defined. Storage-unit alignment is
+unspecified by the C standard; struct size and padding are also not fixed
+by these declarations. Endianness describes byte ordering and does not by
+itself determine bit-field allocation order. Do not take a bit-field's
+address, apply `sizeof` to the field, or use a struct's object representation
+as a portable instruction format.
+
+**Host assumptions and guard:** the experiment requires 8-bit bytes,
+32-bit `unsigned int` value range, equal `unsigned int` and `uint32_t`
+object sizes, and a structure exactly the size of a `uint32_t`. It also
+checks the actual object representation of all-zero and all-one fields
+and every one-hot field value (32 positions). For each, it assigns unsigned
+field values to a live, aligned structure and copies the representation
+into a separate `uint32_t` with `memcpy`. The expected word is specified
+independently from the ISA's bit positions. Matching all positions on the
+intended ABIs provides evidence for the assumed 32-bit field mapping, with
+no spare bits. It is a host-layout experiment, not a C-standard guarantee
+about arbitrary implementations or future compiler settings.
+
+`isa_bitfield_probe` reports the observed size, alignment, and compatibility.
+`isa_bitfield_decode` checks the probe before copying a word into a live,
+properly aligned structure of equal size. On the supported representation,
+all 32 bits belong to unsigned fields and every field bit pattern is valid.
+It reads the members normally, validates the extracted fields through
+`isa_encode` (which shares validation with `isa_decode`), and checks that
+re-encoding a valid candidate reproduces the original word. Null output,
+unsupported layout, invalid instructions and representation disagreement
+are separate result codes; failures leave the output unchanged. The
+`decode_status` member is non-OK only for an invalid instruction.
+
+`memcpy` avoids accessing a `uint32_t` through an incompatible struct
+lvalue and avoids alignment hazards from pointer casts. It does not make
+bit-field layout portable, and size equality alone is insufficient. This
+experiment probes on each call for simplicity; no speed claim is made.
+The actual execution engine never calls this decoder. It continues to use
+portable shifts and masks and works even if the experiment is unsupported.
+
+Tests compare all 65,536 three-register ADD/MUL combinations, all 16,384
+LOAD/STORE register-address combinations, boundary JNZ targets, independent
+golden words, invalid words, one-hot words and 4,096 deterministic mixed
+words. A separate test build adds an oversized member to the private
+structure, exercising the unsupported-layout path without changing the
+normal build. It checks that failure preserves output and that the portable
+decoder remains independent. Unsupported real host layouts skip the
+comparisons but still test the rejection path; disagreement on a compatible
+layout fails the suite. Linux x86-64 Clang 17 observed size 4, alignment 4,
+and a matching field mapping in both builds. Apple Silicon verification
+is a separate local observation, not inferred from Linux results.

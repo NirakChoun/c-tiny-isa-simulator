@@ -33,13 +33,17 @@ errors, and transactional replacement of a previously loaded program. Tests
 exercise allocation growth, malformed files, and injected allocation and I/O
 failures.
 
-**Not implemented yet:** Command-line simulator or platform-specific bit-field comparison.
-These will arrive in subsequent independently tested commits.
+**Increment 06:** A separate experimental bit-field decoder probes the host
+object layout, compares valid fields and invalid-instruction diagnostics with
+the portable decoder, and refuses unsupported layouts. Execution continues
+to use the portable decoder.
+
+**Not implemented yet:** General-purpose command-line simulator.
 
 ## Architecture contract
 
 See [docs/isa.md](docs/isa.md) for the explicit architectural rules and opcode
-encoding. The portable mask-based decoder is authoritative; the eventual
+encoding. The portable mask-based decoder is authoritative; the experimental
 bit-field decoder is a platform-dependent demonstration only.
 
 ## Build and test
@@ -85,6 +89,8 @@ PASS: 151 execution assertions
 PASS: 99 run assertions
 PASS: 65628 program assertions
 PASS: 9 program fault assertions
+PASS: 86268 bit-field assertions
+PASS: 4 unsupported-layout assertions
 ```
 
 The demo encodes and decodes known instruction words, but does **not** execute
@@ -128,6 +134,34 @@ The loader uses a unique owner initialized with `{0}`. Copy its initial
 machine state (not the owner), borrow its words for execution, and call
 `isa_program_destroy` after use. See [the program-file contract](docs/isa.md#program-file-format-and-ownership)
 for syntax, limits, error behavior, and ownership details.
+
+## Bit-field representation experiment
+
+```sh
+make CC="$(brew --prefix llvm@22)/bin/clang" CSTD=c23 CFLAGS=-Werror bitfield-demo-debug bitfield-demo-release
+```
+
+On the verified Linux x86-64 Clang 17 host, both builds print:
+
+```text
+BITFIELD size=4 alignment=4 layout=COMPATIBLE
+MATCH 0x00000000 HALT  dst=0 src=0 imm=0
+MATCH 0x04200007 LOAD  dst=1 src=0 imm=7
+MATCH 0x084000ff STORE dst=2 src=0 imm=255
+MATCH 0x0c610002 ADD   dst=3 src=1 imm=2
+MATCH 0x10830002 MUL   dst=4 src=3 imm=2
+MATCH 0x1440000f JNZ   dst=2 src=0 imm=15
+MATCH 0xfc000000 error=INVALID_OPCODE
+MATCH 0x04200100 error=MEMORY_OUT_OF_RANGE
+```
+
+The Apple Silicon layout must be checked rather than assumed. If the layout is
+unsupported, the demo reports the observed size and alignment, then prints a
+SKIP line; the normal comparison test reports `PASS: 5 bit-field assertions`
+instead of 86,268. The separate oversized-layout regression still runs four
+checks. A comparison disagreement on a compatible layout is a test failure.
+See [decoder portability](docs/isa.md#decoder-portability) for the precise
+representation assumptions. No decoding speed comparison is claimed.
 
 ## Development process
 
