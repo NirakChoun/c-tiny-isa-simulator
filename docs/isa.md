@@ -94,8 +94,36 @@ index target. HALT leaves `PC` unchanged and marks the machine halted.
 - HALT is the only successful program termination. The machine preserves the
   complete final register and data-memory contents after HALT or an error.
 
-These semantic rules are specified now; the runtime implementing them arrives
-in later increments.
+## Single-instruction execution interface
+
+`include/tinyisa/execute.h` exposes `isa_execute_word(machine, word,
+program_length)`. The caller supplies the instruction at the current PC and
+its actual program length. This API does not fetch from a program buffer.
+It requires an initialized machine and returns `isa_exec_result`, containing
+an execution code and, for malformed instructions, the original decoder
+status. HALT returns OK and sets the machine status to halted.
+
+Validation order is null machine, running status, program length (1 through
+65,536), current PC, then instruction encoding and operands. A null machine or
+non-running machine is rejected without changing state. Other failures set the
+machine status to error without changing its registers, memory, or PC. The
+only post-decode failure is an out-of-range taken branch, checked before any
+state change. An untaken branch ignores its target, as specified above.
+
+Private instruction handlers receive validated fields. They may index the
+register and memory arrays directly because the decoder has already checked
+all relevant indices. Each handler owns its PC update; callers must not
+increment PC again. A sequential instruction may leave PC equal to the
+program length, which is rejected by the next execution attempt. ADD and MUL
+widen both inputs to `uint64_t`, perform arithmetic without overflow, and
+convert the result to `uint32_t` to obtain the low 32 bits. The product of any
+two 32-bit unsigned values fits in 64 bits. This requires `uint64_t` in addition
+to `uint32_t`, both available on the intended targets.
+
+The temporary switch dispatch selects the six private handlers. A subsequent
+increment will replace it with a checked function-pointer table and implement
+program fetching, the execution loop and instruction-step limits. The ISA
+semantics and the single-instruction API will remain unchanged.
 
 ## Golden encodings
 

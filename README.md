@@ -17,7 +17,12 @@ and memory accessors. Tests cover every valid register and memory index,
 initialization/reset, invalid arguments, unchanged state on error, and
 independent machine instances.
 
-**Not implemented yet:** Execution, function-pointer dispatch,
+**Increment 03:** Single-instruction execution implements all six opcodes,
+including modular arithmetic, conditional branches, HALT, PC updates, and
+precise error classification. Tests compare the entire architectural state
+against independent expected values.
+
+**Not implemented yet:** Program fetch/run loop, function-pointer dispatch,
 file loading, command-line simulator, or platform-specific bit-field comparison.
 These will arrive in subsequent independently tested commits.
 
@@ -66,10 +71,14 @@ Expected test output from each configuration (parallel output may interleave):
 ```text
 PASS: 65608 ISA assertions
 PASS: 2071 machine assertions
+PASS: 151 execution assertions
 ```
 
 The demo encodes and decodes known instruction words, but does **not** execute
-them. See the tool's output for the exact fields.
+them. See the tool's output for the exact fields. The execution test suite
+exercises actual instruction semantics by supplying individual words and the
+program length to `isa_execute_word`; no program file or full simulator CLI
+is available yet.
 
 ## Development process
 

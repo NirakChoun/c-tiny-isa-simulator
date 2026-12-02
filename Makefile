@@ -9,7 +9,7 @@ COMMON_FLAGS = -std=$(CSTD) $(WARNINGS) $(CFLAGS)
 DEBUG_FLAGS ?= -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined
 RELEASE_FLAGS ?= -O2
 
-SOURCES = src/isa.c src/machine.c tests/test_isa.c tests/test_machine.c tools/isa_demo.c
+SOURCES = src/isa.c src/machine.c src/execute.c tests/test_execute.c tests/test_isa.c tests/test_machine.c tools/isa_demo.c
 DEBUG_OBJECTS = $(addprefix build/debug/,$(SOURCES:.c=.o))
 RELEASE_OBJECTS = $(addprefix build/release/,$(SOURCES:.c=.o))
 DEPS = $(DEBUG_OBJECTS:.o=.d) $(RELEASE_OBJECTS:.o=.d)
@@ -18,8 +18,8 @@ DEPS = $(DEBUG_OBJECTS:.o=.d) $(RELEASE_OBJECTS:.o=.d)
 
 all: debug release
 
-debug: build/debug/test_isa build/debug/test_machine build/debug/isa_demo
-release: build/release/test_isa build/release/test_machine build/release/isa_demo
+debug: build/debug/test_isa build/debug/test_machine build/debug/test_execute build/debug/isa_demo
+release: build/release/test_isa build/release/test_machine build/release/test_execute build/release/isa_demo
 
 # Separate object trees allow parallel and incremental builds. Keep assertions on.
 build/debug/%.o: %.c Makefile
@@ -36,6 +36,9 @@ build/debug/test_isa: build/debug/src/isa.o build/debug/tests/test_isa.o
 build/debug/test_machine: build/debug/src/machine.o build/debug/tests/test_machine.o
 	$(CC) $(DEBUG_FLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+build/debug/test_execute: build/debug/src/isa.o build/debug/src/machine.o build/debug/src/execute.o build/debug/tests/test_execute.o
+	$(CC) $(DEBUG_FLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 build/debug/isa_demo: build/debug/src/isa.o build/debug/tools/isa_demo.o
 	$(CC) $(DEBUG_FLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
@@ -45,16 +48,21 @@ build/release/test_isa: build/release/src/isa.o build/release/tests/test_isa.o
 build/release/test_machine: build/release/src/machine.o build/release/tests/test_machine.o
 	$(CC) $(RELEASE_FLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+build/release/test_execute: build/release/src/isa.o build/release/src/machine.o build/release/src/execute.o build/release/tests/test_execute.o
+	$(CC) $(RELEASE_FLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 build/release/isa_demo: build/release/src/isa.o build/release/tools/isa_demo.o
 	$(CC) $(RELEASE_FLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-test-debug: build/debug/test_isa build/debug/test_machine
+test-debug: build/debug/test_isa build/debug/test_machine build/debug/test_execute
 	./build/debug/test_isa
 	./build/debug/test_machine
+	./build/debug/test_execute
 
-test-release: build/release/test_isa build/release/test_machine
+test-release: build/release/test_isa build/release/test_machine build/release/test_execute
 	./build/release/test_isa
 	./build/release/test_machine
+	./build/release/test_execute
 
 check test: test-debug test-release
 
